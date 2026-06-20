@@ -1,0 +1,1 @@
+在 kea 的 Logic 系统上新增中间件插件支持：可以在 resetContext 时注册中间件，每个中间件能拦截逻辑的 actions、reducers 和 selectors 的定义阶段，支持修改或追加定义内容，中间件按注册顺序链式执行。在 Logic 生命周期中加入 afterReducer 和 afterSelector 两个新事件回调，分别在每个 reducer 和 selector 构建完成后触发，回调能拿到当前逻辑的 pathString 和刚构建的 reducer 或 selector 函数引用。在 Store 层面支持自定义的序列化和反序列化中间件，用于持久化指定路径的 state 到 localStorage，默认只持久化标记了 persist: true 的 reducer 路径，支持自定义序列化函数和存储键前缀。
