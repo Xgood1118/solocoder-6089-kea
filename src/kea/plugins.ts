@@ -1,5 +1,5 @@
 import { getContext } from './context'
-import { KeaPlugin, PluginEvents } from '../types'
+import { BuiltLogic, KeaPlugin, LogicMiddleware, PluginEvents } from '../types'
 
 const reservedKeys = {
   key: true,
@@ -76,4 +76,36 @@ export function runPlugins<T extends keyof PluginEvents, E extends PluginParamet
       pluginFunction(...args)
     })
   }
+}
+
+type LogicMiddlewareHook = keyof LogicMiddleware
+
+export function runLogicMiddlewares(
+  hook: LogicMiddlewareHook,
+  definitions: Record<string, any>,
+  logic: BuiltLogic,
+): Record<string, any> {
+  const { logicMiddlewares, options: { debug } } = getContext()
+
+  if (!logicMiddlewares || logicMiddlewares.length === 0) {
+    return definitions
+  }
+
+  let result = { ...definitions }
+  const context = { logic, pathString: logic.pathString }
+
+  for (const middleware of logicMiddlewares) {
+    const hookFn = middleware[hook]
+    if (hookFn && typeof hookFn === 'function') {
+      if (debug) {
+        console.log(`[KEA] Logic middleware "${middleware.name}" hook: ${hook}`, result)
+      }
+      const newResult = (hookFn as any)(result, context)
+      if (newResult !== undefined) {
+        result = { ...result, ...newResult }
+      }
+    }
+  }
+
+  return result
 }

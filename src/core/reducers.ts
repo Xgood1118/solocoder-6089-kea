@@ -15,6 +15,7 @@ import { Logic, LogicBuilder, PathType, ReducerDefinitions } from '../types'
 import type { AnyAction } from 'redux'
 import { combineKeaReducers } from '../kea/reducer'
 import { getStoreState } from '../kea/context'
+import { runLogicMiddlewares, runPlugins } from '../kea/plugins'
 import { createSelector } from 'reselect'
 import { getContextDefaults } from './defaults'
 import { addSelectorAndValue } from './selectors'
@@ -37,7 +38,8 @@ export function reducers<L extends Logic = Logic>(
   input: ReducerDefinitions<L> | ((logic: L) => ReducerDefinitions<L>),
 ): LogicBuilder<L> {
   return (logic) => {
-    const reducers = typeof input === 'function' ? input(logic) : input
+    let reducers = typeof input === 'function' ? input(logic) : input
+    reducers = runLogicMiddlewares('beforeReducers', reducers as any, logic as any) as any
 
     if (!logic.reducer) {
       rootReducer()(logic)
@@ -128,6 +130,8 @@ export function reducers<L extends Logic = Logic>(
         }
       }
 
+      runPlugins('afterReducer', logic.pathString, key, logic.reducers[key])
+
       // create selector for reducer
       if (!logic.selectors[key]) {
         addSelectorAndValue(
@@ -137,6 +141,9 @@ export function reducers<L extends Logic = Logic>(
         )
       }
     }
+
+    const afterReducersResult = runLogicMiddlewares('afterReducers', logic.reducers, logic as any)
+    Object.assign(logic.reducers, afterReducersResult)
   }
 }
 

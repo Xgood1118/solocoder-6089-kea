@@ -1,8 +1,9 @@
 import { activatePlugin, runPlugins } from './plugins'
 import { createStore } from './store'
-import { Context, ContextOptions } from '../types'
+import { Context, ContextOptions, PersistOptions } from '../types'
 import type { Store } from 'redux'
 import { corePlugin } from '../core'
+import { persistPlugin } from '../plugins/persist'
 
 let context: Context
 
@@ -23,7 +24,7 @@ export function openContext(options: ContextOptions = {}, initial = false): Cont
     console.error('[KEA] overwriting already opened context. This may lead to errors.')
   }
 
-  const { plugins, createStore: createStoreOptions = true, defaults, ...otherOptions } = options
+  const { plugins, createStore: createStoreOptions = true, defaults, logicMiddlewares = [], persist, ...otherOptions } = options
 
   const newContext = {
     contextId: `kea-context-${contextId++}`,
@@ -33,6 +34,8 @@ export function openContext(options: ContextOptions = {}, initial = false): Cont
       logicFields: {},
       contexts: {},
     },
+
+    logicMiddlewares: [...logicMiddlewares],
 
     inputCounter: 0,
     reducerDefaults: defaults,
@@ -87,6 +90,11 @@ export function openContext(options: ContextOptions = {}, initial = false): Cont
   setContext(newContext)
 
   activatePlugin(corePlugin)
+
+  if (persist) {
+    const persistOptions: PersistOptions = typeof persist === 'object' ? persist : {}
+    activatePlugin(persistPlugin(persistOptions))
+  }
 
   runPlugins('afterOpenContext', newContext, options)
 

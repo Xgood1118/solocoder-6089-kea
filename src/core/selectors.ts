@@ -1,6 +1,7 @@
 import { Logic, LogicBuilder, LogicPropSelectors, Selector, SelectorDefinition, SelectorDefinitions } from '../types'
 import { createSelector, createSelectorCreator, defaultMemoize, ParametricSelector } from 'reselect'
 import { getStoreState } from '../kea/context'
+import { runLogicMiddlewares, runPlugins } from '../kea/plugins'
 
 /**
   Logic builder:
@@ -24,7 +25,8 @@ export function selectors<L extends Logic = Logic>(
   input: SelectorDefinitions<L> | ((logic: L) => SelectorDefinitions<L>),
 ): LogicBuilder<L> {
   return (logic) => {
-    const selectorInputs = typeof input === 'function' ? input(logic) : input
+    let selectorInputs = typeof input === 'function' ? input(logic) : input
+    selectorInputs = runLogicMiddlewares('beforeSelectors', selectorInputs as any, logic as any) as any
 
     // small cache so the order would not count
     const builtSelectors: Record<string, Selector> = {}
@@ -82,7 +84,12 @@ export function selectors<L extends Logic = Logic>(
           enumerable: true,
         })
       }
+
+      runPlugins('afterSelector', logic.pathString, key, logic.selectors[key])
     }
+
+    const afterSelectorsResult = runLogicMiddlewares('afterSelectors', logic.selectors, logic as any)
+    Object.assign(logic.selectors, afterSelectorsResult)
   }
 }
 

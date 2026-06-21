@@ -541,10 +541,34 @@ export interface InternalContextOptions {
   // ...otherOptions
 }
 
+export interface LogicMiddlewareContext {
+  logic: BuiltLogic
+  pathString: string
+}
+
+export interface LogicMiddleware {
+  name: string
+  beforeActions?: (actions: Record<string, any>, context: LogicMiddlewareContext) => Record<string, any> | void
+  afterActions?: (actions: Record<string, any>, context: LogicMiddlewareContext) => Record<string, any> | void
+  beforeReducers?: (reducers: Record<string, any>, context: LogicMiddlewareContext) => Record<string, any> | void
+  afterReducers?: (reducers: Record<string, any>, context: LogicMiddlewareContext) => Record<string, any> | void
+  beforeSelectors?: (selectors: Record<string, any>, context: LogicMiddlewareContext) => Record<string, any> | void
+  afterSelectors?: (selectors: Record<string, any>, context: LogicMiddlewareContext) => Record<string, any> | void
+}
+
+export interface PersistOptions {
+  keyPrefix?: string
+  serialize?: (value: any) => string
+  deserialize?: (value: string) => any
+  paths?: string[]
+}
+
 export interface ContextOptions extends Partial<InternalContextOptions> {
   plugins?: KeaPlugin[]
   createStore?: boolean | Partial<CreateStoreOptions>
   defaults?: Record<string, any>
+  logicMiddlewares?: LogicMiddleware[]
+  persist?: PersistOptions | boolean
 }
 
 export interface KeaComponent extends FunctionComponent {
@@ -601,6 +625,10 @@ export interface PluginEvents {
   beforeRender?: (logic: BuiltLogic, props: Props) => void
   /** Run when we are removing kea from the system, e.g. when cleaning up after tests */
   beforeCloseContext?: (context: Context) => void
+  /** Run after each reducer is built */
+  afterReducer?: (pathString: string, reducerKey: string, reducer: ReducerFunction) => void
+  /** Run after each selector is built */
+  afterSelector?: (pathString: string, selectorKey: string, selector: Selector) => void
 }
 
 export type PluginEventArrays = {
@@ -631,6 +659,8 @@ export interface Context {
     logicFields: Record<string, string>
     contexts: Record<string, Record<string, any>>
   }
+
+  logicMiddlewares: LogicMiddleware[]
 
   inputCounter: number
   reducerDefaults: Record<string, any> | undefined

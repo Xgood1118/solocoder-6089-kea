@@ -1,5 +1,6 @@
 import { ActionDefinitions, KeaAction, KeaReduxAction, Logic, LogicBuilder, PayloadCreatorDefinition } from '../types'
 import { getContext, getPluginContext } from '../kea/context'
+import { runLogicMiddlewares } from '../kea/plugins'
 import type { ListenersPluginContext } from './listeners'
 import { isBreakpoint } from './listeners'
 
@@ -11,7 +12,8 @@ export function actions<L extends Logic = Logic>(
   input: ActionDefinitions<L> | ((logic: L) => ActionDefinitions<L>),
 ): LogicBuilder<L> {
   return (logic) => {
-    const actions = typeof input === 'function' ? input(logic) : input
+    let actions = typeof input === 'function' ? input(logic) : input
+    actions = runLogicMiddlewares('beforeActions', actions as any, logic as any) as any
     for (const [key, payloadCreator] of Object.entries(actions)) {
       const actionCreator: KeaAction =
         typeof payloadCreator === 'function' && '_isKeaAction' in payloadCreator
@@ -62,6 +64,8 @@ export function actions<L extends Logic = Logic>(
       logic.actionKeys[type] = key
       logic.actionTypes[key] = type
     }
+    const afterActionsResult = runLogicMiddlewares('afterActions', logic.actions, logic as any)
+    Object.assign(logic.actions, afterActionsResult)
   }
 }
 
