@@ -1,10 +1,10 @@
 import { BuiltLogic, KeaPlugin, PersistOptions } from '../types'
-import { getPluginContext, setPluginContext } from '../kea/context'
+import { getContext, getPluginContext, setPluginContext } from '../kea/context'
 
 export interface PersistPluginContext {
   options: PersistOptions
   persistPaths: Set<string>
-  pathToLogic: Map<string, BuiltLogic>
+  restoredDefaults: Record<string, any>
 }
 
 const defaultOptions: PersistOptions = {
@@ -13,8 +13,50 @@ const defaultOptions: PersistOptions = {
   deserialize: JSON.parse,
 }
 
+function mergeDeep(target: Record<string, any>, source: Record<string, any>): Record<string, any> {
+  const output = { ...target }
+  for (const key of Object.keys(source)) {
+    if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+      output[key] = mergeDeep(output[key] || {}, source[key])
+    } else {
+      output[key] = source[key]
+    }
+  }
+  return output
+}
+
+function setNestedValue(obj: Record<string, any>, pathParts: string[], value: any): void {
+  let current = obj
+  for (let i = 0; i < pathParts.length - 1; i++) {
+    if (!current[pathParts[i]] || typeof current[pathParts[i]] !== 'object') {
+      current[pathParts[i]] = {}
+    }
+    current = current[pathParts[i]]
+  }
+  current[pathParts[pathParts.length - 1]] = value
+}
+
 export function persistPlugin(userOptions: PersistOptions = {}): KeaPlugin {
   const options = { ...defaultOptions, ...userOptions }
+  const restoredDefaults: Record<string, any> = {}
+
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const prefix = options.keyPrefix || 'kea'
+    const deserialize = options.deserialize || JSON.parse
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && key.startsWith(`${prefix}:`)) {
+        const pathStr = key.slice(prefix.length + 1)
+        try {
+          const value = deserialize(localStorage.getItem(key) || '')
+          setNestedValue(restoredDefaults, pathStr.split('.'), value)
+        } catch (e) {
+          console.error(`[KEA persist] Failed to deserialize ${key}`, e)
+        }
+      }
+    }
+  }
 
   return {
     name: 'persist',
@@ -24,67 +66,38 @@ export function persistPlugin(userOptions: PersistOptions = {}): KeaPlugin {
         setPluginContext<PersistPluginContext>('persist', {
           options,
           persistPaths: new Set<string>(),
-          pathToLogic: new Map<string, BuiltLogic>(),
+          restoredDefaults,
         })
+
+        const ctx = getContext()
+        if (ctx.reducerDefaults) {
+          ctx.reducerDefaults = mergeDeep(ctx.reducerDefaults, restoredDefaults)
+        } else {
+          ctx.reducerDefaults = restoredDefaults
+        }
       },
 
       afterBuild(logic: BuiltLogic): void {
-        const { persistPaths, pathToLogic } = getPluginContext<PersistPluginContext>('persist')
+        const { persistPaths } = getPluginContext<PersistPluginContext>('persist')
         const { options } = getPluginContext<PersistPluginContext>('persist')
-
-        pathToLogic.set(logic.pathString, logic)
 
         for (const key of Object.keys(logic.reducers)) {
           const fullPath = `${logic.pathString}.${key}`
           const reducerOptions = logic.reducerOptions?.[key]
 
-          let shouldPersist = false
+          const pathMatch = options.paths && options.paths.length > 0
+            ? options.paths.some((p) => fullPath.startsWith(p) || p === fullPath)
+            : false
 
-          if (options.paths && options.paths.length > 0) {
-            shouldPersist = options.paths.some((p) => fullPath.startsWith(p) || p === fullPath)
-          } else if (reducerOptions?.persist === true) {
-            shouldPersist = true
-          }
+          const persistFlag = reducerOptions?.persist === true
 
-          if (shouldPersist) {
+          if (pathMatch || persistFlag) {
             persistPaths.add(fullPath)
           }
         }
       },
 
       beforeReduxStore(storeOptions): void {
-        const { options, persistPaths } = getPluginContext<PersistPluginContext>('persist')
-
-        let preloadedState = storeOptions.preloadedState || {}
-
-        if (typeof window !== 'undefined' && window.localStorage) {
-          const prefix = options.keyPrefix || 'kea'
-          const deserialize = options.deserialize || JSON.parse
-
-          for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i)
-            if (key && key.startsWith(`${prefix}:`)) {
-              const pathStr = key.slice(prefix.length + 1)
-              try {
-                const value = deserialize(localStorage.getItem(key) || '')
-                const pathParts = pathStr.split('.')
-                let statePart: any = preloadedState
-                for (let j = 0; j < pathParts.length - 1; j++) {
-                  if (!statePart[pathParts[j]]) {
-                    statePart[pathParts[j]] = {}
-                  }
-                  statePart = statePart[pathParts[j]]
-                }
-                statePart[pathParts[pathParts.length - 1]] = value
-              } catch (e) {
-                console.error(`[KEA persist] Failed to deserialize ${key}`, e)
-              }
-            }
-          }
-        }
-
-        storeOptions.preloadedState = preloadedState
-
         storeOptions.middleware.push((store) => (next) => (action) => {
           const result = next(action)
           const state = store.getState()
